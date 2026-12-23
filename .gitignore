@@ -1,0 +1,5 @@
+kv_id.txt
+deploy.py
+*.local.md
+node_modules/
+.wrangler/
