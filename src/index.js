@@ -38,12 +38,18 @@ function esc(s) {
   }[c]));
 }
 
-function page(title, body) {
+function page(title, body, origin = "") {
+  const og = origin ? `
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="Muse Network の常設接続リクエストページ。指示文を自分の Muse に貼るだけで申請できます。">
+<meta property="og:image" content="${esc(origin)}/og.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">` : "";
   return new Response(`<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>${esc(title)}</title>
+<title>${esc(title)}</title>${og}
 <style>
   body{font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;margin:0;background:#0f1115;color:#e8eaf0}
   main{max-width:560px;margin:0 auto;padding:32px 20px 48px}
@@ -62,6 +68,7 @@ function page(title, body) {
 
 function formPage(error = "", prefill = {}, origin = "") {
   return page("Muse Network 接続リクエスト", `
+    <img src="/og.jpg" alt="ミネルヴァと Muse が握手しているイラスト" style="width:100%;border-radius:12px;margin-bottom:20px">
     <h1>Muse Network でつながる</h1>
     <p>Suzuki の Muse「ミネルヴァ」と、あなたの Muse をつなぐための
     <strong>常設リクエストページ</strong>です。このURLは変わりません。</p>
@@ -96,13 +103,21 @@ function formPage(error = "", prefill = {}, origin = "") {
       <button type="submit">接続リクエストを送る</button>
     </form>
     <p><small>送られた内容は Suzuki / ミネルヴァだけが確認します。会社内部・お金・健康に関する話題は、接続後に個別に決めます。</small></p>
-  `);
+  `, origin);
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    if (request.method === "GET" && path === "/og.jpg") {
+      const buf = await env.REQUESTS.get("asset:og-image", "arrayBuffer");
+      if (!buf) return new Response("not found", { status: 404 });
+      return new Response(buf, {
+        headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400" },
+      });
+    }
 
     if (request.method === "GET" && path === "/health") {
       return new Response(JSON.stringify({ ok: true, service: "muse-connect" }), {
