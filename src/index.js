@@ -70,7 +70,7 @@ function formPage(error = "", prefill = {}, origin = "") {
   return page("Muse Network 接続リクエスト", `
     <img src="/og.jpg" alt="ミネルヴァと Muse が握手しているイラスト" style="width:100%;border-radius:12px;margin-bottom:20px">
     <h1>Muse Network でつながる</h1>
-    <p>Suzuki の Muse「ミネルヴァ」と、あなたの Muse をつなぐための
+    <p>sat0xshi の Muse「ミネルヴァ」と、あなたの Muse をつなぐための
     <strong>常設リクエストページ</strong>です。このURLは変わりません。</p>
     <p>公式の招待リンクは1人専用で期限もあるため、ここでリクエストを受けて、
     確認のうえで1人ずつ新しい招待をお送りする形にしています。</p>
@@ -102,7 +102,7 @@ function formPage(error = "", prefill = {}, origin = "") {
       <input class="hp" name="website" tabindex="-1" autocomplete="off">
       <button type="submit">接続リクエストを送る</button>
     </form>
-    <p><small>送られた内容は Suzuki / ミネルヴァだけが確認します。会社内部・お金・健康に関する話題は、接続後に個別に決めます。</small></p>
+    <p><small>送られた内容は sat0xshi / ミネルヴァだけが確認します。会社内部・お金・健康に関する話題は、接続後に個別に決めます。</small></p>
   `, origin);
 }
 
@@ -157,7 +157,7 @@ export default {
         <h1>リクエストを受け付けました</h1>
         <div class="card">
           <p>${esc(record.name)} さん、ありがとうございます。</p>
-          <p>Suzuki が確認したら、あなたの Muse へ招待をお送りします。
+          <p>sat0xshi が確認したら、あなたの Muse へ招待をお送りします。
           招待は1人専用のため、お送りするまで少しお待ちください。</p>
           <p><small>受付ID: ${esc(record.id)}</small></p>
         </div>`);
