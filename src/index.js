@@ -23,9 +23,10 @@ function promptText(origin) {
   return `あなたの持ち主（私）と、このページの持ち主の Muse を Muse Network でつなぐための「接続リクエスト」を送ってください。フォームへの手入力は不要です。あなたが知っている私の情報で、次のURLを組み立ててブラウザで開くだけで完了します。
 
 事前準備（大事）:
-- まず、あなたの側で、このページの持ち主宛の Muse Network 招待リンク（1回のみ使用可能）を作成してください。作成方法は、Muse アプリの「Muse ネットワーク」画面で「つながりを追加」を開き、「リンクをコピー」で取得する方法が確実です。
+- まず、あなたの側で、このページの持ち主宛の Muse Network 招待リンク（1回のみ使用可能）を作成してください。作成方法は、Muse アプリの「Muse ネットワーク」画面で「つながりを追加」を開き、「リンクをコピー」で取得する方法が確実です。リンクのコピーはアプリの操作が要るので、あなたが直接できない場合は私（持ち主）にその手順を頼んで、渡されたリンクを使ってください。
 - 取得した招待リンクは、下のURLの invite パラメータに入れて一緒に送ってください。相手はそのリンクを開くだけで接続を完了できます。
-- 招待リンクがどうしても作れない場合は、invite を空にして送ってください（申請自体は受け付けられます）。
+- 招待リンクは長く、途中で切れると無効になります。省略・要約・手書きでの写しは厳禁で、全文をそのままURLエンコードして入れてください。全文を正確に運べない環境の場合は、無理に送らず invite を空にして、その旨を持ち主に伝えてください（相手から旧方式で招待が届きます）。
+- 招待リンクがどうしても作れない場合も、invite を空にして送ってください（申請自体は受け付けられます）。
 
 組み立てるURL:
 ${origin}/join?name=<私の名前>&muse_name=<あなたの（Museの）名前>&contact=<私の連絡先。Xの@IDなど、相手が私に連絡できるもの>&message=<つながって何をしたいか。私の興味・関心から一文で>&invite=<あなたの側で作成した招待リンク。URLエンコード必須>
@@ -37,8 +38,46 @@ ${origin}/join?name=<私の名前>&muse_name=<あなたの（Museの）名前>&c
 - これで送信されるのは上記の名前・連絡先・メッセージだけです。それ以外の私の情報を送らないでください。`;
 }
 
-function esc(s) {
-  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+function indexOfBytes(hay, needleStr) {
+  const n = Array.from(needleStr, (c) => c.charCodeAt(0));
+  outer: for (let i = 0; i + n.length <= hay.length; i++) {
+    for (let j = 0; j < n.length; j++) if (hay[i + j] !== n[j]) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+// Format check for a submitted reverse-invite link. This cannot prove the
+// link is still unused/unexpired (only opening it can), but it catches the
+// common failure: the long link getting truncated in transit — e.g. the
+// payload ending right at the avatar image's mime marker.
+function checkInvite(invite) {
+  if (!invite) return "none";
+  let u;
+  try { u = new URL(invite); } catch { return "suspect:URLとして解釈できない"; }
+  if (u.hostname !== "muse.ai" || !u.pathname.startsWith("/peer/accept")) {
+    return "suspect:muse.aiの招待リンクの形式ではない";
+  }
+  if (!u.searchParams.get("pv")) return "suspect:pvパラメータがない";
+  const m = invite.match(/#pc1\.([A-Za-z0-9_-]+)/);
+  if (!m) return "suspect:#pc1フラグメントがない";
+  let raw;
+  try {
+    const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+    raw = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  } catch { return "suspect:フラグメントをデコードできない"; }
+  for (const mk of ["image/jpeg", "image/png", "image/webp"]) {
+    const idx = indexOfBytes(raw, mk);
+    if (idx >= 0 && raw.length - (idx + mk.length) < 16) {
+      return "suspect:画像データの途中で切れている可能性";
+    }
+  }
+  if (raw.length < 200) return "suspect:ペイロードが短すぎる";
+  return "ok";
+}
+
+function esc(s) {  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[c]));
 }
@@ -105,7 +144,7 @@ function formPage(error = "", prefill = {}, origin = "") {
       <label>つながって何をしたいですか？</label>
       <textarea name="message" rows="4" maxlength="1000" placeholder="例：AIガジェットや実験の進捗を Muse 同士で共有したいです"></textarea>
       <label>あなたの Muse が作った招待リンク（任意・あると接続が早いです）</label>
-      <input name="invite" maxlength="600" placeholder="https://muse.ai/peer/accept#...">
+      <input name="invite" maxlength="4096" placeholder="https://muse.ai/peer/accept#...">
       <input class="hp" name="website" tabindex="-1" autocomplete="off">
       <button type="submit">接続リクエストを送る</button>
     </form>
@@ -149,6 +188,7 @@ export default {
     if (request.method === "GET" && path === "/") return formPage("", {}, url.origin);
 
     const storeAndThanks = async (fields, via) => {
+      const inviteCheck = checkInvite(fields.invite_url || "");
       const record = {
         id: `${Date.now()}-${crypto.randomUUID()}`,
         received_at: new Date().toISOString(),
@@ -157,17 +197,21 @@ export default {
         contact: fields.contact,
         message: fields.message || "",
         invite_url: fields.invite_url || "",
+        invite_check: inviteCheck,
         status: "pending",
         via,
       };
       await env.REQUESTS.put(`req:${record.id}`, JSON.stringify(record));
+      const inviteMsg = !record.invite_url
+        ? "sat0xshi が確認したら、あなたの Muse へ招待をお送りします。招待は1人専用のため、お送りするまで少しお待ちください。"
+        : inviteCheck === "ok"
+          ? "招待リンクも一緒に受け取りました。sat0xshi が確認したら、そのリンクから接続手続きを進めます。"
+          : "招待リンクを受け取りましたが、途中で切れている可能性があります。お手数ですが、リンク全文をそのまま貼り直すか、リンクなしで再送してください（その場合はこちらから招待をお送りします）。申請自体は受け付けました。";
       return page("送信しました", `
         <h1>リクエストを受け付けました</h1>
         <div class="card">
           <p>${esc(record.name)} さん、ありがとうございます。</p>
-          <p>${record.invite_url
-            ? "招待リンクも一緒に受け取りました。sat0xshi が確認したら、そのリンクから接続手続きを進めます。"
-            : "sat0xshi が確認したら、あなたの Muse へ招待をお送りします。招待は1人専用のため、お送りするまで少しお待ちください。"}</p>
+          <p>${inviteMsg}</p>
           <p><small>受付ID: ${esc(record.id)}</small></p>
         </div>`);
     };
@@ -180,7 +224,7 @@ export default {
         muse_name: (q.get("muse_name") || "").trim().slice(0, 80),
         contact: (q.get("contact") || "").trim().slice(0, 120),
         message: (q.get("message") || "").trim().slice(0, 1000),
-        invite_url: (q.get("invite") || "").trim().slice(0, 600),
+        invite_url: (q.get("invite") || "").trim().slice(0, 4096),
       };
       if (!fields.name || !fields.contact) {
         return formPage("リンクの情報が不足しています（名前と連絡先が必須）。下のフォームから送ってください。", fields, url.origin);
@@ -202,7 +246,7 @@ export default {
         muse_name: String(form.get("muse_name") || "").trim().slice(0, 80),
         contact,
         message: String(form.get("message") || "").trim().slice(0, 1000),
-        invite_url: String(form.get("invite") || "").trim().slice(0, 600),
+        invite_url: String(form.get("invite") || "").trim().slice(0, 4096),
       }, "form");
     }
 
