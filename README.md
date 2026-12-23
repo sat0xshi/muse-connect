@@ -55,6 +55,7 @@ npx wrangler deploy
 | `POST /request` | 手入力フォームの送信先（honeypot付き） |
 | `GET /go` | KV の `config:current_invite` に有効な招待URLがあれば302転送（任意） |
 | `GET /health` | 死活確認 |
+| `GET /og.jpg` | トップ画像／OGP画像（KV の `asset:og-image` にJPEGを入れる。サンプルは `assets/og.jpg`） |
 
 リクエストは KV に JSON で保存されます:
 
