@@ -1,0 +1,7 @@
+name = "muse-connect"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[[kv_namespaces]]
+binding = "REQUESTS"
+id = "<your-kv-namespace-id>"
