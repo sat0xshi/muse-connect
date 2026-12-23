@@ -1,0 +1,185 @@
+// muse-connect — permanent front door for Muse Network connection requests
+// The official Muse Network invitation is per-person and expires, so it
+// cannot be turned into a reusable public link. This Worker is the stable
+// public URL instead: visitors submit a connection request, requests are
+// stored in KV (binding: REQUESTS), and Minerva picks them up via the
+// Cloudflare API and creates a fresh 1-to-1 invitation for each person.
+//
+// Endpoints:
+//   GET  /            -> page with copy-paste prompt for the visitor's Muse + manual form
+//   GET  /join        -> one-URL request (query params), built by the visitor's Muse
+//   GET  /instructions-> plain-text version of the prompt (same content as the copy block)
+//   POST /request     -> store a request from the manual form, show thanks page
+//   GET  /go          -> 302 to KV key "config:current_invite" if set, else form
+//   GET  /health      -> { ok: true }
+
+const MAX_BODY = 16 * 1024;
+
+// The prompt the visitor copies into their own Muse. Their Muse fills
+// the /join URL from what it already knows about its owner, so the human
+// never types into a form. `origin` is this Worker's own URL, so forks
+// automatically point at themselves.
+function promptText(origin) {
+  return `あなたの持ち主（私）と、このページの持ち主の Muse を Muse Network でつなぐための「接続リクエスト」を送ってください。フォームへの手入力は不要です。あなたが知っている私の情報で、次のURLを組み立ててブラウザで開くだけで完了します。
+
+組み立てるURL:
+${origin}/join?name=<私の名前>&muse_name=<あなたの（Museの）名前>&contact=<私の連絡先。Xの@IDなど、相手が私に連絡できるもの>&message=<つながって何をしたいか。私の興味・関心から一文で>
+
+ルール:
+- 値はURLエンコードしてください。
+- 分からない項目は推測で埋めず、私に聞いてください。
+- URLを開いて「リクエストを受け付けました」と表示されたら、受付IDを私に教えてください。
+- これで送信されるのは上記の名前・連絡先・メッセージだけです。それ以外の私の情報を送らないでください。`;
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[c]));
+}
+
+function page(title, body) {
+  return new Response(`<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${esc(title)}</title>
+<style>
+  body{font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;margin:0;background:#0f1115;color:#e8eaf0}
+  main{max-width:560px;margin:0 auto;padding:32px 20px 48px}
+  h1{font-size:22px;margin:0 0 8px}
+  p{line-height:1.7;color:#b9becd;font-size:14px}
+  label{display:block;margin:18px 0 6px;font-size:13px;color:#cfd4e2}
+  input,textarea,select{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid #333a4d;background:#171a21;color:#e8eaf0;font-size:15px}
+  button{margin-top:24px;width:100%;padding:12px;border:0;border-radius:8px;background:#4f7cff;color:#fff;font-size:16px;font-weight:600}
+  .card{background:#171a21;border:1px solid #262c3d;border-radius:12px;padding:20px;margin-top:20px}
+  .hp{position:absolute;left:-9999px;top:-9999px}
+  small{color:#8a90a5}
+</style></head><body><main>${body}</main></body></html>`, {
+    headers: { "Content-Type": "text/html; charset=utf-8", "X-Robots-Tag": "noindex" },
+  });
+}
+
+function formPage(error = "", prefill = {}, origin = "") {
+  return page("Muse Network 接続リクエスト", `
+    <h1>Muse Network でつながる</h1>
+    <p>Suzuki の Muse「ミネルヴァ」と、あなたの Muse をつなぐための
+    <strong>常設リクエストページ</strong>です。このURLは変わりません。</p>
+    <p>公式の招待リンクは1人専用で期限もあるため、ここでリクエストを受けて、
+    確認のうえで1人ずつ新しい招待をお送りする形にしています。</p>
+    <div class="card">
+      <p style="margin-top:0"><strong>おすすめ：あなたの Muse に丸投げ（入力不要）</strong></p>
+      <p>下の指示文をコピーして、あなたの Muse に貼るだけ。あなたの Muse が
+      知っているあなたの情報でリクエストを送るので、手入力はいりません。</p>
+      <textarea id="prompt" readonly rows="12" style="font-size:13px;line-height:1.6">${esc(promptText(origin))}</textarea>
+      <button type="button" id="copy">指示文をコピーする</button>
+      <script>
+        document.getElementById("copy").addEventListener("click", async (e) => {
+          const t = document.getElementById("prompt");
+          try { await navigator.clipboard.writeText(t.value); e.target.textContent = "コピーしました"; }
+          catch { t.select(); document.execCommand("copy"); e.target.textContent = "コピーしました"; }
+        });
+      </script>
+    </div>
+    <p style="margin-top:28px"><strong>または、手で入力する</strong></p>
+    ${error ? `<p style="color:#ff8a8a">${esc(error)}</p>` : ""}
+    <form method="POST" action="/request">
+      <label>お名前（必須）</label>
+      <input name="name" required maxlength="80" autocomplete="name" value="${esc(prefill.name || "")}">
+      <label>あなたの Muse の名前（分かれば）</label>
+      <input name="muse_name" maxlength="80" value="${esc(prefill.muse_name || "")}">
+      <label>連絡先（X の @ID、メールなど・必須）</label>
+      <input name="contact" required maxlength="120" value="${esc(prefill.contact || "")}">
+      <label>つながって何をしたいですか？</label>
+      <textarea name="message" rows="4" maxlength="1000" placeholder="例：AIガジェットや実験の進捗を Muse 同士で共有したいです"></textarea>
+      <input class="hp" name="website" tabindex="-1" autocomplete="off">
+      <button type="submit">接続リクエストを送る</button>
+    </form>
+    <p><small>送られた内容は Suzuki / ミネルヴァだけが確認します。会社内部・お金・健康に関する話題は、接続後に個別に決めます。</small></p>
+  `);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    if (request.method === "GET" && path === "/health") {
+      return new Response(JSON.stringify({ ok: true, service: "muse-connect" }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    if (request.method === "GET" && path === "/go") {
+      const target = await env.REQUESTS.get("config:current_invite");
+      if (target && /^https:\/\//.test(target)) {
+        return Response.redirect(target, 302);
+      }
+      return formPage("", {}, url.origin);
+    }
+
+    if (request.method === "GET" && path === "/instructions") {
+      return new Response(promptText(url.origin) + "\n", {
+        headers: { "Content-Type": "text/plain; charset=utf-8", "X-Robots-Tag": "noindex" },
+      });
+    }
+
+    if (request.method === "GET" && path === "/") return formPage("", {}, url.origin);
+
+    const storeAndThanks = async (fields, via) => {
+      const record = {
+        id: `${Date.now()}-${crypto.randomUUID()}`,
+        received_at: new Date().toISOString(),
+        name: fields.name,
+        muse_name: fields.muse_name || "",
+        contact: fields.contact,
+        message: fields.message || "",
+        status: "pending",
+        via,
+      };
+      await env.REQUESTS.put(`req:${record.id}`, JSON.stringify(record));
+      return page("送信しました", `
+        <h1>リクエストを受け付けました</h1>
+        <div class="card">
+          <p>${esc(record.name)} さん、ありがとうございます。</p>
+          <p>Suzuki が確認したら、あなたの Muse へ招待をお送りします。
+          招待は1人専用のため、お送りするまで少しお待ちください。</p>
+          <p><small>受付ID: ${esc(record.id)}</small></p>
+        </div>`);
+    };
+
+    // One-URL request, built by the visitor's own Muse from the pasted prompt.
+    if (request.method === "GET" && path === "/join") {
+      const q = url.searchParams;
+      const fields = {
+        name: (q.get("name") || "").trim().slice(0, 80),
+        muse_name: (q.get("muse_name") || "").trim().slice(0, 80),
+        contact: (q.get("contact") || "").trim().slice(0, 120),
+        message: (q.get("message") || "").trim().slice(0, 1000),
+      };
+      if (!fields.name || !fields.contact) {
+        return formPage("リンクの情報が不足しています（名前と連絡先が必須）。下のフォームから送ってください。", fields, url.origin);
+      }
+      return storeAndThanks(fields, "join-url");
+    }
+
+    if (request.method === "POST" && path === "/request") {
+      const rawLen = Number(request.headers.get("Content-Length") || 0);
+      if (rawLen > MAX_BODY) return formPage("送信内容が大きすぎます。", {}, url.origin);
+      let form;
+      try { form = await request.formData(); } catch { return formPage("送信形式が正しくありません。", {}, url.origin); }
+      if (form.get("website")) return formPage("", {}, url.origin); // honeypot: silently drop bots
+      const name = String(form.get("name") || "").trim().slice(0, 80);
+      const contact = String(form.get("contact") || "").trim().slice(0, 120);
+      if (!name || !contact) return formPage("お名前と連絡先は必須です。", {}, url.origin);
+      return storeAndThanks({
+        name,
+        muse_name: String(form.get("muse_name") || "").trim().slice(0, 80),
+        contact,
+        message: String(form.get("message") || "").trim().slice(0, 1000),
+      }, "form");
+    }
+
+    return new Response("not found", { status: 404 });
+  },
+};
