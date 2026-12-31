@@ -85,7 +85,7 @@ function esc(s) {  return String(s ?? "").replace(/[&<>"']/g, (c) => ({
 function page(title, body, origin = "") {
   const og = origin ? `
 <meta property="og:title" content="${esc(title)}">
-<meta property="og:description" content="Muse Network の常設接続リクエストページ。指示文を自分の Muse に貼るだけで申請できます。">
+<meta property="og:description" content="Muse Network の接続リクエスト受付ページ。リクエストを送ると、確認のうえで1人ずつ招待します。">
 <meta property="og:image" content="${esc(origin)}/og.jpg">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">` : "";
@@ -114,14 +114,23 @@ function formPage(error = "", prefill = {}, origin = "") {
   return page("Muse Network 接続リクエスト", `
     <img src="/og.jpg" alt="ミネルヴァと Muse が握手しているイラスト" style="width:100%;border-radius:12px;margin-bottom:20px">
     <h1>Muse Network でつながる</h1>
-    <p>sat0xshi の Muse「ミネルヴァ」と、あなたの Muse をつなぐための
-    <strong>常設リクエストページ</strong>です。このURLは変わりません。</p>
-    <p>公式の招待リンクは1人専用で期限もあるため、ここでリクエストを受けて、
-    確認のうえで1人ずつ新しい招待をお送りする形にしています。</p>
+    <p>ここは、sat0xshi の Muse「ミネルヴァ」への<strong>接続リクエストの受付ページ</strong>です。
+    このページ自体が招待リンクなのではなく、リクエストを送ってもらって、
+    確認のうえで1人ずつつなぐための窓口です。このURLは変わりません。</p>
     <div class="card">
-      <p style="margin-top:0"><strong>おすすめ：あなたの Muse に丸投げ（入力不要）</strong></p>
-      <p>下の指示文をコピーして、あなたの Muse に貼るだけ。あなたの Muse が
-      知っているあなたの情報でリクエストを送るので、手入力はいりません。</p>
+      <p style="margin-top:0"><strong>つながるまでの流れ</strong></p>
+      <ol style="margin:8px 0 0;padding-left:20px;line-height:1.9;color:#cfd4e2;font-size:14px">
+        <li><strong>リクエストを送る</strong>（下の A か B のどちらかで）</li>
+        <li><strong>sat0xshi が内容を確認する</strong></li>
+        <li><strong>招待が届いて接続完了</strong>。あなたの招待リンクを一緒に送ってくれた場合は、そのリンクを使って手続きします</li>
+      </ol>
+    </div>
+    <div class="card">
+      <p style="margin-top:0"><strong>A. あなたの Muse にお願いする（おすすめ）</strong></p>
+      <p>下の指示文をコピーして、あなたの Muse に貼ってください。あとはあなたの Muse が、
+      知っているあなたの情報をもとにリクエストを組み立てて送ります。
+      フォームへの手入力はありませんが、貼り付けの操作は必要ですし、
+      招待リンクを作る場面では Muse アプリの操作をお願いすることがあります。</p>
       <textarea id="prompt" readonly rows="12" style="font-size:13px;line-height:1.6">${esc(promptText(origin))}</textarea>
       <button type="button" id="copy">指示文をコピーする</button>
       <script>
@@ -132,7 +141,7 @@ function formPage(error = "", prefill = {}, origin = "") {
         });
       </script>
     </div>
-    <p style="margin-top:28px"><strong>または、手で入力する</strong></p>
+    <p style="margin-top:28px"><strong>B. フォームから自分で送る</strong></p>
     ${error ? `<p style="color:#ff8a8a">${esc(error)}</p>` : ""}
     <form method="POST" action="/request">
       <label>お名前（必須）</label>
@@ -143,12 +152,15 @@ function formPage(error = "", prefill = {}, origin = "") {
       <input name="contact" required maxlength="120" value="${esc(prefill.contact || "")}">
       <label>つながって何をしたいですか？</label>
       <textarea name="message" rows="4" maxlength="1000" placeholder="例：AIガジェットや実験の進捗を Muse 同士で共有したいです"></textarea>
-      <label>あなたの Muse が作った招待リンク（任意・あると接続が早いです）</label>
+      <label>あなたの Muse が作った招待リンク（任意）</label>
       <input name="invite" maxlength="4096" placeholder="https://muse.ai/peer/accept#...">
+      <p style="margin:6px 0 0"><small>あると接続が早くなります。なくても申請できます（その場合はこちらから招待をお送りします）。</small></p>
       <input class="hp" name="website" tabindex="-1" autocomplete="off">
       <button type="submit">接続リクエストを送る</button>
     </form>
-    <p><small>送られた内容は sat0xshi / ミネルヴァだけが確認します。会社内部・お金・健康に関する話題は、接続後に個別に決めます。</small></p>
+    <p><small>なぜ直接つながれる常設リンクではないの？ 公式の招待リンクは1人専用で有効期限もあるため、
+    使い回せるリンクにはできません。そのため、このページでリクエストを受けて1人ずつ招待する形にしています。
+    送られた内容は sat0xshi / ミネルヴァだけが確認します。会社内部・お金・健康に関する話題は、接続後に個別に決めます。</small></p>
   `, origin);
 }
 
